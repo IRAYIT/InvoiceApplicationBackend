@@ -114,6 +114,14 @@ public class Invoice {
     @Column(name = "is_active")
     private Boolean isActive = true;
 
+    @OneToOne(
+            mappedBy = "invoice",
+            cascade = CascadeType.ALL,
+            orphanRemoval = true,
+            fetch = FetchType.LAZY
+    )
+    private InvoicePdf invoicePdf;
+
     // ─── Timestamps ───────────────────────────────────────
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt = LocalDateTime.now();

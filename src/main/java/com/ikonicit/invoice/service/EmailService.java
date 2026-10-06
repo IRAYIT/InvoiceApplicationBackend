@@ -3,6 +3,7 @@ package com.ikonicit.invoice.service;
 import com.ikonicit.invoice.dto.InvoiceDTO;
 import jakarta.mail.internet.MimeMessage;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
@@ -39,18 +40,46 @@ public class EmailService {
         this.mailSender = mailSender;
     }
 
-    public void sendInvoiceEmail(InvoiceDTO invoice, String recipientEmail, String personalMessage, MultipartFile attachment) throws Exception {
+    public void sendInvoiceEmail(
+            InvoiceDTO invoice,
+            String recipientEmail,
+            String personalMessage,
+            byte[] pdfBytes,
+            MultipartFile attachment
+    ) throws Exception {
         MimeMessage mimeMessage = mailSender.createMimeMessage();
-        boolean hasAttachment = attachment != null && !attachment.isEmpty();
-        MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, hasAttachment, "UTF-8");
+        MimeMessageHelper helper = new MimeMessageHelper(
+                mimeMessage,
+                true,
+                "UTF-8"
+        );
 
         helper.setFrom(fromAddress, fromName);
         helper.setTo(recipientEmail);
-        helper.setSubject("Invoice no.: " + invoice.getInvoiceNumber());
-        helper.setText(buildInvoiceEmailHtml(invoice, personalMessage), true);
+        helper.setSubject(
+                "Invoice no.: " + invoice.getInvoiceNumber()
+        );
+        helper.setText(
+                buildInvoiceEmailHtml(invoice, personalMessage),
+                true
+        );
+        ByteArrayResource pdfResource =
+                new ByteArrayResource(pdfBytes);
 
-        if (hasAttachment) {
-            helper.addAttachment(attachment.getOriginalFilename(), attachment);
+        helper.addAttachment(
+                "invoice-" + invoice.getInvoiceNumber() + ".pdf",
+                pdfResource
+        );
+
+        if (attachment != null && !attachment.isEmpty()) {
+            String attachmentName = attachment.getOriginalFilename();
+            if (attachmentName == null || attachmentName.isBlank()) {
+                attachmentName = "Additional-Attachment";
+            }
+            helper.addAttachment(
+                    attachmentName,
+                    new ByteArrayResource(attachment.getBytes())
+            );
         }
 
         mailSender.send(mimeMessage);

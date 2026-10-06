@@ -132,6 +132,7 @@ public class InvoiceServiceImpl implements InvoiceService {
         Client client = invoice.getClient();
         if ("company".equalsIgnoreCase(client.getClientType())) {
             dto.setClientName(client.getCompany());
+            dto.setClientEmail(client.getEmail());
         } else {
             dto.setClientName(client.getFirstName() + " " + client.getLastName());
         }

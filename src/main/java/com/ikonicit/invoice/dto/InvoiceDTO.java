@@ -21,6 +21,8 @@ public class InvoiceDTO {
     // For displaying client name in list/view
     private String clientName;
 
+    private String clientEmail;
+
     private LocalDate invoiceDate;
 
     private String paymentTerms;       // "Net 30", "Net 15" etc.
