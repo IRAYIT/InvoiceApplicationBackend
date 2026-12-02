@@ -9,9 +9,8 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration
 public class CorsConfig {
 
-    // set FRONTEND_BASE_URL to your real frontend address in production
-    @Value("${app.cors.allowed-origin:http://localhost:5173}")
-    private String allowedOrigin;
+    @Value("${app.frontend-base-url}")
+    private String frontendBaseUrl;
 
     @Bean
     public WebMvcConfigurer corsConfigurer() {
@@ -19,7 +18,7 @@ public class CorsConfig {
             @Override
             public void addCorsMappings(CorsRegistry registry) {
                 registry.addMapping("/**")
-                        .allowedOrigins(allowedOrigin)
+                        .allowedOrigins(frontendBaseUrl, "http://localhost:5173")
                         .allowedMethods("*")
                         .allowedHeaders("*")
                         .allowCredentials(true);      // lets the browser send the refresh cookie
