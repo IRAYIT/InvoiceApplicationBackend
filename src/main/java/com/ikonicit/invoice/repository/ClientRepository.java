@@ -7,6 +7,8 @@ import java.util.List;
 
 public interface ClientRepository extends JpaRepository<Client, Long> {
 
-    List<Client> findByIsActiveTrueOrderByCreatedAtDesc();
+    List<Client> findByAccount_IdAndIsActiveTrueOrderByCreatedAtDesc(Long accountId);
+
+    java.util.Optional<Client> findByIdAndAccount_IdAndIsActiveTrue(Long id, Long accountId);
 
 }

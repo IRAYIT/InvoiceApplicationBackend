@@ -2,8 +2,11 @@ package com.ikonicit.invoice.service;
 
 import com.ikonicit.invoice.dto.NoteRequestDTO;
 import com.ikonicit.invoice.dto.NoteResponseDTO;
+import com.ikonicit.invoice.config.AccountOwnership;
+import com.ikonicit.invoice.config.CurrentUser;
 import com.ikonicit.invoice.entity.Client;
 import com.ikonicit.invoice.entity.Note;
+import com.ikonicit.invoice.exception.ResourceNotFoundException;
 import com.ikonicit.invoice.repository.ClientRepository;
 import com.ikonicit.invoice.repository.NoteRepository;
 import jakarta.transaction.Transactional;
@@ -23,12 +26,7 @@ public class NoteServiceImpl implements NoteService {
     @Transactional
     public NoteResponseDTO create(Long clientId, NoteRequestDTO request) {
 
-        Client client = clientRepository.findById(clientId)
-                .orElseThrow(() ->
-                        new RuntimeException(
-                                "Client not found with id: " + clientId
-                        )
-                );
+        Client client = findOwnedClient(clientId);
 
         if (request.getSubject() == null ||
                 request.getSubject().trim().isEmpty()) {
@@ -57,11 +55,8 @@ public class NoteServiceImpl implements NoteService {
     public NoteResponseDTO update(Long noteId, NoteRequestDTO request) {
 
         Note note = noteRepository.findById(noteId)
-                .orElseThrow(() ->
-                        new RuntimeException(
-                                "Note not found with id: " + noteId
-                        )
-                );
+                .orElseThrow(() -> new ResourceNotFoundException("Note not found"));
+        AccountOwnership.requireOwnedClient(note.getClient());
 
         if (request.getSubject() == null ||
                 request.getSubject().trim().isEmpty()) {
@@ -89,11 +84,8 @@ public class NoteServiceImpl implements NoteService {
     public NoteResponseDTO getById(Long noteId) {
 
         Note note = noteRepository.findById(noteId)
-                .orElseThrow(() ->
-                        new RuntimeException(
-                                "Note not found with id: " + noteId
-                        )
-                );
+                .orElseThrow(() -> new ResourceNotFoundException("Note not found"));
+        AccountOwnership.requireOwnedClient(note.getClient());
 
         return toResponse(note);
     }
@@ -105,12 +97,7 @@ public class NoteServiceImpl implements NoteService {
     ) {
 
         // Make sure client exists
-        clientRepository.findById(clientId)
-                .orElseThrow(() ->
-                        new RuntimeException(
-                                "Client not found with id: " + clientId
-                        )
-                );
+        findOwnedClient(clientId);
 
         List<Note> notes;
 
@@ -139,13 +126,15 @@ public class NoteServiceImpl implements NoteService {
     public void delete(Long noteId) {
 
         Note note = noteRepository.findById(noteId)
-                .orElseThrow(() ->
-                        new RuntimeException(
-                                "Note not found with id: " + noteId
-                        )
-                );
+                .orElseThrow(() -> new ResourceNotFoundException("Note not found"));
+        AccountOwnership.requireOwnedClient(note.getClient());
 
         noteRepository.delete(note);
+    }
+
+    private Client findOwnedClient(Long clientId) {
+        return clientRepository.findByIdAndAccount_IdAndIsActiveTrue(clientId, CurrentUser.accountId())
+                .orElseThrow(() -> new ResourceNotFoundException("Client not found"));
     }
     private NoteResponseDTO toResponse(Note note) {
 

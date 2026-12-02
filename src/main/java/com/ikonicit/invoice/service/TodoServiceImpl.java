@@ -2,8 +2,11 @@ package com.ikonicit.invoice.service;
 
 import com.ikonicit.invoice.dto.TodoRequestDTO;
 import com.ikonicit.invoice.dto.TodoResponseDTO;
+import com.ikonicit.invoice.config.AccountOwnership;
+import com.ikonicit.invoice.config.CurrentUser;
 import com.ikonicit.invoice.entity.Client;
 import com.ikonicit.invoice.entity.Todo;
+import com.ikonicit.invoice.exception.ResourceNotFoundException;
 import com.ikonicit.invoice.repository.ClientRepository;
 import com.ikonicit.invoice.repository.TodoRepository;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +25,7 @@ public class TodoServiceImpl implements TodoService {
 
     @Override
     public List<TodoResponseDTO> getTodosByClient(Long clientId) {
+        findOwnedClient(clientId);
         return todoRepository.findByClientIdOrderByCreatedAtDesc(clientId)
                 .stream()
                 .map(this::toResponse)
@@ -31,8 +35,7 @@ public class TodoServiceImpl implements TodoService {
     @Override
     @Transactional
     public TodoResponseDTO createTodo(Long clientId, TodoRequestDTO req) {
-        Client client = clientRepository.findById(clientId)
-                .orElseThrow(() -> new RuntimeException("Client not found with id: " + clientId));
+        Client client = findOwnedClient(clientId);
 
         Todo todo = Todo.builder()
                 .client(client)
@@ -53,7 +56,8 @@ public class TodoServiceImpl implements TodoService {
     @Transactional
     public TodoResponseDTO updateTodo(Long todoId, TodoRequestDTO req) {
         Todo todo = todoRepository.findById(todoId)
-                .orElseThrow(() -> new RuntimeException("Todo not found with id: " + todoId));
+                .orElseThrow(() -> new ResourceNotFoundException("Todo not found"));
+        AccountOwnership.requireOwnedClient(todo.getClient());
 
         if (req.getDescription() != null) todo.setDescription(req.getDescription());
         if (req.getAssignedTo() != null) todo.setAssignedTo(req.getAssignedTo());
@@ -71,7 +75,8 @@ public class TodoServiceImpl implements TodoService {
     @Transactional
     public TodoResponseDTO toggleDone(Long todoId, Boolean done) {
         Todo todo = todoRepository.findById(todoId)
-                .orElseThrow(() -> new RuntimeException("Todo not found with id: " + todoId));
+                .orElseThrow(() -> new ResourceNotFoundException("Todo not found"));
+        AccountOwnership.requireOwnedClient(todo.getClient());
         todo.setDone(done);
         return toResponse(todoRepository.save(todo));
     }
@@ -79,10 +84,15 @@ public class TodoServiceImpl implements TodoService {
     @Override
     @Transactional
     public void deleteTodo(Long todoId) {
-        if (!todoRepository.existsById(todoId)) {
-            throw new RuntimeException("Todo not found with id: " + todoId);
-        }
-        todoRepository.deleteById(todoId);
+        Todo todo = todoRepository.findById(todoId)
+                .orElseThrow(() -> new ResourceNotFoundException("Todo not found"));
+        AccountOwnership.requireOwnedClient(todo.getClient());
+        todoRepository.delete(todo);
+    }
+
+    private Client findOwnedClient(Long clientId) {
+        return clientRepository.findByIdAndAccount_IdAndIsActiveTrue(clientId, CurrentUser.accountId())
+                .orElseThrow(() -> new ResourceNotFoundException("Client not found"));
     }
 
     private TodoResponseDTO toResponse(Todo t) {

@@ -2,8 +2,12 @@ package com.ikonicit.invoice.service;
 
 import com.ikonicit.invoice.dto.ProductRequestDTO;
 import com.ikonicit.invoice.dto.ProductResponseDTO;
+import com.ikonicit.invoice.config.CurrentUser;
+import com.ikonicit.invoice.entity.Account;
 import com.ikonicit.invoice.entity.Product;
 import com.ikonicit.invoice.entity.ProductGroup;
+import com.ikonicit.invoice.exception.ResourceNotFoundException;
+import com.ikonicit.invoice.repository.AccountRepository;
 import com.ikonicit.invoice.repository.ProductGroupRepository;
 import com.ikonicit.invoice.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +24,7 @@ public class ProductServiceImpl implements ProductService {
 
     private final ProductRepository productRepo;
     private final ProductGroupRepository productGroupRepo;
+    private final AccountRepository accountRepository;
 
     // ─── CREATE ──────────────────────────────────────
     @Override
@@ -28,13 +33,14 @@ public class ProductServiceImpl implements ProductService {
 
         // Step 1 — Check duplicate product code
         if (req.getProductCode() != null
-                && productRepo.existsByProductCode(req.getProductCode())) {
+                && productRepo.existsByProductCodeAndAccount_Id(req.getProductCode(), CurrentUser.accountId())) {
             throw new RuntimeException(
                     "Product code already exists: " + req.getProductCode());
         }
 
         // Step 2 — Build Product
         Product product = new Product();
+        product.setAccount(findAccount());
         product.setName(req.getName());
         product.setUnit(req.getUnit());
         product.setProductCode(req.getProductCode());
@@ -52,11 +58,7 @@ public class ProductServiceImpl implements ProductService {
 
         // Step 4 — Set Product Group (optional)
         if (req.getProductGroupId() != null) {
-            ProductGroup group = productGroupRepo
-                    .findById(req.getProductGroupId())
-                    .orElseThrow(() -> new RuntimeException(
-                            "Product group not found with id: "
-                                    + req.getProductGroupId()));
+            ProductGroup group = findOwnedGroup(req.getProductGroupId());
             product.setProductGroup(group);
         }
 
@@ -70,9 +72,7 @@ public class ProductServiceImpl implements ProductService {
     public ProductResponseDTO update(Long id, ProductRequestDTO req) {
 
         // Step 1 — Find existing product
-        Product product = productRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException(
-                        "Product not found with id: " + id));
+        Product product = findOwnedProduct(id);
 
         // Step 2 — Update fields
         if (req.getName() != null)
@@ -99,11 +99,7 @@ public class ProductServiceImpl implements ProductService {
 
         // Step 4 — Update Product Group
         if (req.getProductGroupId() != null) {
-            ProductGroup group = productGroupRepo
-                    .findById(req.getProductGroupId())
-                    .orElseThrow(() -> new RuntimeException(
-                            "Product group not found with id: "
-                                    + req.getProductGroupId()));
+            ProductGroup group = findOwnedGroup(req.getProductGroupId());
             product.setProductGroup(group);
         } else {
             // If null sent → remove group (set to None)
@@ -117,16 +113,14 @@ public class ProductServiceImpl implements ProductService {
     // ─── GET BY ID ───────────────────────────────────
     @Override
     public ProductResponseDTO getById(Long id) {
-        Product product = productRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException(
-                        "Product not found with id: " + id));
+        Product product = findOwnedProduct(id);
         return toResponse(product);
     }
 
     // ─── GET ALL ─────────────────────────────────────
     @Override
     public List<ProductResponseDTO> getAll() {
-        return productRepo.findAllActiveProducts()
+        return productRepo.findAllActiveProductsByAccountId(CurrentUser.accountId())
                 .stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
@@ -136,11 +130,24 @@ public class ProductServiceImpl implements ProductService {
     @Override
     @Transactional
     public void delete(Long id) {
-        Product product = productRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException(
-                        "Product not found with id: " + id));
+        Product product = findOwnedProduct(id);
         product.setIsActive(false);
         productRepo.save(product);
+    }
+
+    private Product findOwnedProduct(Long id) {
+        return productRepo.findByIdAndAccount_IdAndIsActiveTrue(id, CurrentUser.accountId())
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
+    }
+
+    private ProductGroup findOwnedGroup(Long id) {
+        return productGroupRepo.findByIdAndAccount_IdAndIsActiveTrue(id, CurrentUser.accountId())
+                .orElseThrow(() -> new ResourceNotFoundException("Product group not found"));
+    }
+
+    private Account findAccount() {
+        return accountRepository.findById(CurrentUser.accountId())
+                .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
     }
 
     // ─── Calculate Price Incl Tax ────────────────────

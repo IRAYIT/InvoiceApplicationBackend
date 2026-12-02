@@ -2,8 +2,11 @@ package com.ikonicit.invoice.service;
 
 import com.ikonicit.invoice.dto.TimeReportRequestDTO;
 import com.ikonicit.invoice.dto.TimeReportResponseDTO;
+import com.ikonicit.invoice.config.AccountOwnership;
+import com.ikonicit.invoice.config.CurrentUser;
 import com.ikonicit.invoice.entity.Client;
 import com.ikonicit.invoice.entity.TimeReport;
+import com.ikonicit.invoice.exception.ResourceNotFoundException;
 import com.ikonicit.invoice.repository.ClientRepository;
 import com.ikonicit.invoice.repository.TimeReportRepository;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +25,7 @@ public class TimeReportServiceImpl implements TimeReportService {
 
     @Override
     public List<TimeReportResponseDTO> getReportsByClient(Long clientId) {
+        findOwnedClient(clientId);
         return timeReportRepository.findByClientIdOrderByCreatedAtDesc(clientId)
                 .stream().map(this::toResponse).collect(Collectors.toList());
     }
@@ -29,8 +33,7 @@ public class TimeReportServiceImpl implements TimeReportService {
     @Override
     @Transactional
     public TimeReportResponseDTO createReport(Long clientId, TimeReportRequestDTO req) {
-        Client client = clientRepository.findById(clientId)
-                .orElseThrow(() -> new RuntimeException("Client not found with id: " + clientId));
+        Client client = findOwnedClient(clientId);
 
         TimeReport report = TimeReport.builder()
                 .client(client)
@@ -52,7 +55,8 @@ public class TimeReportServiceImpl implements TimeReportService {
     @Transactional
     public TimeReportResponseDTO toggleInvoiced(Long reportId, Boolean invoiced) {
         TimeReport report = timeReportRepository.findById(reportId)
-                .orElseThrow(() -> new RuntimeException("Report not found with id: " + reportId));
+                .orElseThrow(() -> new ResourceNotFoundException("Time report not found"));
+        AccountOwnership.requireOwnedClient(report.getClient());
         report.setInvoiced(invoiced);
         return toResponse(timeReportRepository.save(report));
     }
@@ -60,14 +64,18 @@ public class TimeReportServiceImpl implements TimeReportService {
     @Override
     @Transactional
     public void deleteReport(Long reportId) {
-        timeReportRepository.deleteById(reportId);
+        TimeReport report = timeReportRepository.findById(reportId)
+                .orElseThrow(() -> new ResourceNotFoundException("Time report not found"));
+        AccountOwnership.requireOwnedClient(report.getClient());
+        timeReportRepository.delete(report);
     }
 
     @Override
     @Transactional
     public TimeReportResponseDTO updateReport(Long reportId, TimeReportRequestDTO req) {
         TimeReport report = timeReportRepository.findById(reportId)
-                .orElseThrow(() -> new RuntimeException("Time report not found with id: " + reportId));
+                .orElseThrow(() -> new ResourceNotFoundException("Time report not found"));
+        AccountOwnership.requireOwnedClient(report.getClient());
 
         if (req.getNote() != null) report.setNote(req.getNote());
         if (req.getProductService() != null) report.setProductService(req.getProductService());
@@ -80,6 +88,11 @@ public class TimeReportServiceImpl implements TimeReportService {
         if (req.getReportDate() != null) report.setReportDate(req.getReportDate());
 
         return toResponse(timeReportRepository.save(report));
+    }
+
+    private Client findOwnedClient(Long clientId) {
+        return clientRepository.findByIdAndAccount_IdAndIsActiveTrue(clientId, CurrentUser.accountId())
+                .orElseThrow(() -> new ResourceNotFoundException("Client not found"));
     }
 
     private TimeReportResponseDTO toResponse(TimeReport t) {

@@ -61,4 +61,6 @@ public class InvoiceDTO {
     private Boolean taxDeductionApplied;
 
     private BigDecimal taxDeductionPercent;
+
+    private List<String> billingAddressLines;
 }

@@ -1,23 +1,19 @@
 package com.ikonicit.invoice.service;
 
 import com.ikonicit.invoice.entity.*;
+import com.ikonicit.invoice.config.CurrentUser;
+import com.ikonicit.invoice.exception.ResourceNotFoundException;
 import com.ikonicit.invoice.repository.InvoicePdfRepository;
 import com.ikonicit.invoice.repository.InvoiceRepository;
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.ikonicit.invoice.entity.Client;
-import com.ikonicit.invoice.entity.ClientAddress;
-import com.ikonicit.invoice.entity.ClientDeliveryAddress;
-import com.ikonicit.invoice.entity.Invoice;
-import com.ikonicit.invoice.entity.InvoicePdf;
 import java.io.InputStream;
 import java.util.Base64;
 
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import org.springframework.core.io.ClassPathResource;
 import java.io.IOException;
 
@@ -33,12 +29,7 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
     @Override
     public byte[] generateAndSavePdf(Long invoiceId) {
 
-        Invoice invoice = invoiceRepository.findById(invoiceId)
-                .orElseThrow(() ->
-                        new RuntimeException(
-                                "Invoice not found with ID: " + invoiceId
-                        )
-                );
+        Invoice invoice = findOwnedInvoice(invoiceId);
 
         String htmlContent = buildInvoiceHtml(invoice);
 
@@ -65,6 +56,7 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
     @Transactional(readOnly = true)
     public byte[] getStoredPdf(Long invoiceId) {
 
+        findOwnedInvoice(invoiceId);
         InvoicePdf invoicePdf = invoicePdfRepository
                 .findByInvoice_Id(invoiceId)
                 .orElseThrow(() ->
@@ -74,6 +66,11 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
                 );
 
         return invoicePdf.getPdfData();
+    }
+
+    private Invoice findOwnedInvoice(Long invoiceId) {
+        return invoiceRepository.findByIdAndAccount_IdAndIsActiveTrue(invoiceId, CurrentUser.accountId())
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
     }
 
     private byte[] convertHtmlToPdf(String htmlContent) {
@@ -201,13 +198,13 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
 
                 @page {
                     size: A4;
-                    margin: 28px;
+                    margin: 36px;
                 }
 
                 body {
                     font-family: Arial, sans-serif;
                     color: #333333;
-                    font-size: 10px;
+                    font-size: 12px;
                     margin: 0;
                     padding: 0;
                 }
@@ -219,7 +216,7 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
                 .top-header {
                     width: 100%%;
                     border-collapse: collapse;
-                    margin-bottom: 18px;
+                    margin-bottom: 36px;
                 }
 
                 .top-header td {
@@ -227,8 +224,8 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
                 }
 
                 .logo {
-                    width: 65px;
-                    height: 65px;
+                    width: 80px;
+                    height: 80px;
                 }
 
                 .company-name {
@@ -247,28 +244,28 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
                 .invoice-title {
                     text-align: right;
                     color: #263f70;
-                    font-size: 30px;
+                    font-size: 36px;
                     font-weight: bold;
-                    padding-top: 10px;
+                    padding-top: 14px;
                 }
 
                 .invoice-status {
                     text-align: right;
                     color: #777777;
-                    font-size: 10px;
-                    padding-top: 5px;
+                    font-size: 12px;
+                    padding-top: 8px;
                 }
 
                 .blue-line {
                     height: 4px;
                     background-color: #263f70;
-                    margin-bottom: 18px;
+                    margin-bottom: 44px;
                 }
 
                 .main-layout {
                     width: 100%%;
                     border-collapse: collapse;
-                    margin-bottom: 18px;
+                    margin-bottom: 70px;
                 }
 
                 .main-layout td {
@@ -278,21 +275,21 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
                 .metadata-box {
                     border: 1px solid #d8dce5;
                     background-color: #f7f8fb;
-                    padding: 12px;
+                    padding: 18px;
                 }
 
                 .bill-to-box {
                     border: 1px solid #d8dce5;
                     background-color: #ffffff;
-                    padding: 12px;
+                    padding: 18px;
                 }
 
                 .section-heading {
-                    font-size: 11px;
+                    font-size: 13px;
                     font-weight: bold;
                     color: #263f70;
                     text-transform: uppercase;
-                    margin-bottom: 9px;
+                    margin-bottom: 14px;
                 }
 
                 .meta-row {
@@ -301,7 +298,7 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
                 }
 
                 .meta-row td {
-                    padding: 4px 0;
+                    padding: 7px 0;
                     vertical-align: top;
                 }
 
@@ -316,51 +313,51 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
                 }
 
                 .reference {
-                    margin-top: 10px;
-                    padding-top: 8px;
+                    margin-top: 16px;
+                    padding-top: 12px;
                     border-top: 1px solid #d8dce5;
                 }
 
                 .reference-label {
                     color: #777777;
-                    font-size: 9px;
+                    font-size: 11px;
                 }
 
                 .reference-value {
                     font-weight: bold;
-                    margin-top: 3px;
+                    margin-top: 5px;
                 }
 
                 .client-name {
-                    font-size: 12px;
+                    font-size: 14px;
                     font-weight: bold;
                     color: #263f70;
-                    margin-bottom: 6px;
+                    margin-bottom: 10px;
                 }
 
                 .client-company {
                     font-weight: bold;
-                    margin-bottom: 6px;
+                    margin-bottom: 10px;
                 }
 
                 .address-line {
-                    margin-bottom: 3px;
+                    margin-bottom: 5px;
                 }
 
                 .address-heading {
                     font-weight: bold;
                     color: #263f70;
-                    margin-top: 10px;
-                    margin-bottom: 5px;
+                    margin-top: 16px;
+                    margin-bottom: 8px;
                 }
 
                 .items-heading {
                     background-color: #263f70;
                     color: white;
-                    font-size: 11px;
+                    font-size: 13px;
                     font-weight: bold;
-                    padding: 9px;
-                    margin-top: 12px;
+                    padding: 12px;
+                    margin-top: 20px;
                 }
 
                 .items-table {
@@ -373,14 +370,14 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
                     background-color: #e8edf7;
                     color: #263f70;
                     border: 1px solid #cfd6e5;
-                    padding: 8px;
+                    padding: 15px 12px;
                     font-weight: bold;
                     text-align: left;
                 }
 
                 .items-table td {
                     border: 1px solid #d8dce5;
-                    padding: 8px;
+                    padding: 22px 12px;
                     vertical-align: top;
                 }
 
@@ -394,7 +391,7 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
 
                 .totals-wrapper {
                     width: 100%%;
-                    margin-top: 20px;
+                    margin-top: 60px;
                 }
 
                 .totals-table {
@@ -404,7 +401,7 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
                 }
 
                 .totals-table td {
-                    padding: 8px;
+                    padding: 14px 12px;
                     border-bottom: 1px solid #d8dce5;
                 }
 
@@ -416,22 +413,35 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
                 .grand-total td {
                     background-color: #263f70;
                     color: white;
-                    font-size: 13px;
+                    font-size: 15px;
                     font-weight: bold;
-                    padding: 10px;
+                    padding: 14px;
+                }
+
+                /* Main content block stretches so the footer sits at the page bottom.
+                   A4 is about 1123px tall, minus 72px of page margins gives about 1051px usable.
+                   The footer and branding take roughly 290px, so the content gets the rest.
+                   If a blank gap remains at the bottom, increase min-height (760px, 800px).
+                   If the footer spills onto a second page, decrease it (680px). */
+                .content-area {
+                    min-height: 720px;
+                }
+
+                .bottom-section {
+                    width: 100%%;
                 }
 
                 .footer-layout {
                     width: 100%%;
                     border-collapse: collapse;
-                    margin-top: 30px;
+                    margin-top: 20px;
                     border-top: 2px solid #263f70;
                 }
 
                 .footer-layout td {
                     width: 50%%;
                     vertical-align: top;
-                    padding: 12px 8px 0 0;
+                    padding: 16px 8px 0 0;
                     color: #666666;
                 }
 
@@ -440,39 +450,39 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
                     color: #263f70;
                     margin-bottom: 5px;
                 }
-                
+
                 .branding-table {
-                            width: 100%%;
-                            border-collapse: collapse;
-                        }
-                
-                        .branding-logo-cell {
-                            width: 75px;
-                            vertical-align: middle;
-                            text-align: center;
-                        }
-                
-                        .branding-logo {
-                            width: 55px;
-                            height: 55px;
-                        }
-                
-                        .branding-text-cell {
-                            vertical-align: middle;
-                            text-align: left;
-                            color: #777777;
-                            font-size: 9px;
-                            padding-left: 10px;
-                        }
+                    width: 100%%;
+                    border-collapse: collapse;
+                }
+
+                .branding-logo-cell {
+                    width: 85px;
+                    vertical-align: middle;
+                    text-align: center;
+                }
+
+                .branding-logo {
+                    width: 65px;
+                    height: 65px;
+                }
+
+                .branding-text-cell {
+                    vertical-align: middle;
+                    text-align: left;
+                    color: #777777;
+                    font-size: 11px;
+                    padding-left: 10px;
+                }
 
                 .branding {
-                    margin-top: 20px;
+                    margin-top: 32px;
                     border: 1px solid #d8dce5;
                     background-color: #f7f8fb;
-                    padding: 10px;
+                    padding: 14px;
                     text-align: center;
                     color: #777777;
-                    font-size: 9px;
+                    font-size: 11px;
                 }
 
             </style>
@@ -482,39 +492,41 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
 
             <div class="invoice-page">
 
+                <div class="content-area">
+
                 <!-- Header -->
-                
-                                                     <table class="top-header">
-                
-                                                         <tr>
-                
-                                                             <td style="width: 65%%;">
-                
-                                                                 <img
-                                                                     class="logo"
-                                                                     src="%s"
-                                                                     alt="Company Logo"
-                                                                 />
-                
-                                                             </td>
-                
-                                                             <td style="width: 35%%;">
-                
-                                                                 <div class="invoice-title">
-                                                                     INVOICE
-                                                                 </div>
-                
-                                                                 <div class="invoice-status">
-                                                                     Status: %s
-                                                                 </div>
-                
-                                                             </td>
-                
-                                                         </tr>
-                
-                                                     </table>
-                
-                                                     <div class="blue-line"></div>
+
+                <table class="top-header">
+
+                    <tr>
+
+                        <td style="width: 65%%;">
+
+                            <img
+                                class="logo"
+                                src="%s"
+                                alt="Company Logo"
+                            />
+
+                        </td>
+
+                        <td style="width: 35%%;">
+
+                            <div class="invoice-title">
+                                INVOICE
+                            </div>
+
+                            <div class="invoice-status">
+                                Status: %s
+                            </div>
+
+                        </td>
+
+                    </tr>
+
+                </table>
+
+                <div class="blue-line"></div>
 
 
                 <!-- Invoice Details and Bill To -->
@@ -596,28 +608,28 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
                                 </table>
 
                                 <div class="reference">
-                
-                                                  <div class="reference-label">
-                                                      Your reference
-                                                  </div>
-                
-                                                  <div class="reference-value">
-                                                      %s
-                                                  </div>
-                
-                                              </div>
-                
-                                              <div class="reference">
-                
-                                                  <div class="reference-label">
-                                                      Our reference
-                                                  </div>
-                
-                                                  <div class="reference-value">
-                                                      %s
-                                                  </div>
-                
-                                              </div>
+
+                                    <div class="reference-label">
+                                        Your reference
+                                    </div>
+
+                                    <div class="reference-value">
+                                        %s
+                                    </div>
+
+                                </div>
+
+                                <div class="reference">
+
+                                    <div class="reference-label">
+                                        Our reference
+                                    </div>
+
+                                    <div class="reference-value">
+                                        %s
+                                    </div>
+
+                                </div>
 
                             </div>
 
@@ -785,71 +797,94 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
                 </div>
 
 
-                <!-- Footer -->
-
-                <table class="footer-layout">
-
-                    <tr>
-
-                        <td>
-
-                            <div class="footer-title">
-                                Address
-                            </div>
-
-                            <div>
-                                Invoice Application
-                            </div>
-
-                            <div>
-                                %s
-                            </div>
-
-                        </td>
-
-                        <td>
-
-                            <div class="footer-title">
-                                Company Email
-                            </div>
-
-                            <div>
-                                %s
-                            </div>
-
-                            <div style="margin-top: 5px;">
-                                Invoice Application
-                            </div>
-
-                        </td>
-
-                    </tr>
-
-                </table>
+                </div>
+                <!-- end content-area -->
 
 
-                <!-- Branding -->
-                              <div class="branding">
-                                  <table class="branding-table">
-                                      <tr>
-                                          <td class="branding-logo-cell">
-                                              <img
-                                                  class="branding-logo"
-                                                  src="%s"
-                                                  alt="Company Logo"
-                                              />
-                                          </td>
-                                          <td class="branding-text-cell">
-                                              <div>
-                                                  This invoice was generated via Invoice Application.
-                                              </div>
-                                              <div>
-                                                  Simple and efficient invoicing.
-                                              </div>
-                                          </td>
-                                      </tr>
-                                  </table>
-                              </div>
+                <!-- Bottom section: footer + branding at page bottom -->
+
+                <div class="bottom-section">
+
+                    <!-- Footer -->
+
+                    <table class="footer-layout">
+
+                        <tr>
+
+                            <td>
+
+                                <div class="footer-title">
+                                    Address
+                                </div>
+
+                                <div>
+                                    Invoice Application
+                                </div>
+
+                                <div>
+                                    %s
+                                </div>
+
+                            </td>
+
+                            <td>
+
+                                <div class="footer-title">
+                                    Company Email
+                                </div>
+
+                                <div>
+                                    %s
+                                </div>
+
+                                <div style="margin-top: 5px;">
+                                    Invoice Application
+                                </div>
+
+                            </td>
+
+                        </tr>
+
+                    </table>
+
+
+                    <!-- Branding -->
+
+                    <div class="branding">
+
+                        <table class="branding-table">
+
+                            <tr>
+
+                                <td class="branding-logo-cell">
+
+                                    <img
+                                        class="branding-logo"
+                                        src="%s"
+                                        alt="Company Logo"
+                                    />
+
+                                </td>
+
+                                <td class="branding-text-cell">
+
+                                    <div>
+                                        This invoice was generated via Invoice Application.
+                                    </div>
+
+                                    <div>
+                                        Simple and efficient invoicing.
+                                    </div>
+
+                                </td>
+
+                            </tr>
+
+                        </table>
+
+                    </div>
+
+                </div>
 
             </div>
 
@@ -878,6 +913,7 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
                 escapeHtml(ourReference),
 
                 // Client details
+
                 escapeHtml(clientName),
                 escapeHtml(companyName),
                 escapeHtml(clientEmail),
@@ -885,7 +921,8 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
                 escapeHtml(clientNumber),
                 escapeHtml(clientVatNo),
 
-// Addresses
+                // Addresses
+
                 billingAddress,
                 deliveryAddress,
 
@@ -909,8 +946,11 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
                 escapeHtml(currency),
 
                 // Footer
+
                 escapeHtml(companyName),
                 escapeHtml(clientEmail),
+
+                // Branding logo
 
                 escapeHtml(logoDataUri)
         );
@@ -1067,6 +1107,7 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
                 .getTaxPercent()
                 .toPlainString();
     }
+
 
     private String buildAddressHtml(ClientAddress address) {
 

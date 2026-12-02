@@ -18,6 +18,10 @@ public class Invoice {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "account_id")
+    private Account account;
+
     // ─── Invoice Number ───────────────────────────────────
     // Auto-generated, e.g. INV-2025-001
     @Column(name = "invoice_number", unique = true, nullable = false)

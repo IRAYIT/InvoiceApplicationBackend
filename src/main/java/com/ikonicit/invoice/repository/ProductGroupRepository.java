@@ -7,8 +7,10 @@ import java.util.List;
 public interface ProductGroupRepository extends JpaRepository<ProductGroup, Long> {
 
     // Get all active product groups
-    List<ProductGroup> findByIsActiveTrueOrderByCreatedAtDesc();
+    List<ProductGroup> findByAccount_IdAndIsActiveTrueOrderByCreatedAtDesc(Long accountId);
 
     // Check if name already exists
-    boolean existsByName(String name);
+    boolean existsByNameAndAccount_Id(String name, Long accountId);
+
+    java.util.Optional<ProductGroup> findByIdAndAccount_IdAndIsActiveTrue(Long id, Long accountId);
 }

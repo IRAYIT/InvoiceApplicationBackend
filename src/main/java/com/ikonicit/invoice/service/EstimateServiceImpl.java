@@ -1,7 +1,9 @@
 package com.ikonicit.invoice.service;
 
 import com.ikonicit.invoice.dto.*;
+import com.ikonicit.invoice.config.CurrentUser;
 import com.ikonicit.invoice.entity.*;
+import com.ikonicit.invoice.exception.ResourceNotFoundException;
 import com.ikonicit.invoice.repository.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -28,9 +30,7 @@ public class EstimateServiceImpl implements EstimateService {
     public EstimateResponseDTO create(EstimateRequestDTO req) {
 
         // Step 1 — Find Client
-        Client client = clientRepo.findById(req.getClientId())
-                .orElseThrow(() -> new RuntimeException(
-                        "Client not found with id: " + req.getClientId()));
+        Client client = findOwnedClient(req.getClientId());
 
         // Step 2 — Generate Estimate Number
         // e.g. EST-001, EST-002
@@ -67,6 +67,7 @@ public class EstimateServiceImpl implements EstimateService {
 
             // If product selected from list
             if (itemReq.getProductId() != null) {
+                requireOwnedProduct(itemReq.getProductId());
                 item.setProductId(itemReq.getProductId());
             }
 
@@ -110,16 +111,14 @@ public class EstimateServiceImpl implements EstimateService {
     // ─── GET BY ID ───────────────────────────────────
     @Override
     public EstimateResponseDTO getById(Long id) {
-        Estimate estimate = estimateRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException(
-                        "Estimate not found with id: " + id));
+        Estimate estimate = findOwnedEstimate(id);
         return toResponse(estimate);
     }
 
     // ─── GET ALL ─────────────────────────────────────
     @Override
     public List<EstimateResponseDTO> getAll() {
-        return estimateRepo.findAllActiveEstimates()
+        return estimateRepo.findAllActiveEstimatesByAccountId(CurrentUser.accountId())
                 .stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
@@ -127,7 +126,8 @@ public class EstimateServiceImpl implements EstimateService {
 
     @Override
     public List<EstimateResponseDTO> getEstimatesByClientId(Long clientId) {
-        return estimateRepo.findByClient_IdAndActiveTrue(clientId)
+        findOwnedClient(clientId);
+        return estimateRepo.findByClient_IdAndClient_Account_IdAndActiveTrue(clientId, CurrentUser.accountId())
                 .stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
@@ -186,9 +186,7 @@ public class EstimateServiceImpl implements EstimateService {
     public EstimateResponseDTO update(Long id, EstimateRequestDTO req) {
 
         // Step 1 — Find existing estimate
-        Estimate estimate = estimateRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException(
-                        "Estimate not found with id: " + id));
+        Estimate estimate = findOwnedEstimate(id);
 
         // Step 2 — Check status
         // Cannot update if already APPROVED or CONVERTED
@@ -201,9 +199,7 @@ public class EstimateServiceImpl implements EstimateService {
 
         // Step 3 — Update Client
         if (req.getClientId() != null) {
-            Client client = clientRepo.findById(req.getClientId())
-                    .orElseThrow(() -> new RuntimeException(
-                            "Client not found with id: " + req.getClientId()));
+            Client client = findOwnedClient(req.getClientId());
             estimate.setClient(client);
         }
 
@@ -236,8 +232,10 @@ public class EstimateServiceImpl implements EstimateService {
             item.setTaxPercent(itemReq.getTaxPercent() != null
                     ? itemReq.getTaxPercent() : new BigDecimal("25.00"));
 
-            if (itemReq.getProductId() != null)
+            if (itemReq.getProductId() != null) {
+                requireOwnedProduct(itemReq.getProductId());
                 item.setProductId(itemReq.getProductId());
+            }
 
             // Calculate lineTotal
             BigDecimal lineTotal = itemReq.getQuantity()
@@ -272,9 +270,7 @@ public class EstimateServiceImpl implements EstimateService {
     @Transactional
     public void delete(Long id) {
 
-        Estimate estimate = estimateRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException(
-                        "Estimate not found with id: " + id));
+        Estimate estimate = findOwnedEstimate(id);
 
         // Cannot delete if APPROVED or CONVERTED
         if ("APPROVED".equals(estimate.getStatus())
@@ -292,9 +288,7 @@ public class EstimateServiceImpl implements EstimateService {
     @Transactional
     public EstimateResponseDTO updateCurrency(Long id, String newCurrency) {
 
-        Estimate estimate = estimateRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException(
-                        "Estimate not found with id: " + id));
+        Estimate estimate = findOwnedEstimate(id);
 
         if ("APPROVED".equals(estimate.getStatus())
                 || "CONVERTED".equals(estimate.getStatus())) {
@@ -352,9 +346,7 @@ public class EstimateServiceImpl implements EstimateService {
     @Transactional
     public EstimateResponseDTO approve(Long id) {
 
-        Estimate estimate = estimateRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException(
-                        "Estimate not found with id: " + id));
+        Estimate estimate = findOwnedEstimate(id);
 
         estimate.setStatus("APPROVED");
         estimate.setApprovedAt(java.time.LocalDateTime.now());
@@ -367,9 +359,7 @@ public class EstimateServiceImpl implements EstimateService {
     @Transactional
     public EstimateResponseDTO reject(Long id) {
 
-        Estimate estimate = estimateRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException(
-                        "Estimate not found with id: " + id));
+        Estimate estimate = findOwnedEstimate(id);
 
         estimate.setStatus("REJECTED");
         estimate.setRejectedAt(java.time.LocalDateTime.now());
@@ -380,13 +370,26 @@ public class EstimateServiceImpl implements EstimateService {
     @Transactional
     public EstimateResponseDTO convertToInvoice(Long id) {
 
-        Estimate estimate = estimateRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException(
-                        "Estimate not found with id: " + id));
+        Estimate estimate = findOwnedEstimate(id);
 
         estimate.setStatus("COMPLETED");
 
         return toResponse(estimateRepo.save(estimate));
+    }
+
+    private Estimate findOwnedEstimate(Long id) {
+        return estimateRepo.findByIdAndClient_Account_IdAndActiveTrue(id, CurrentUser.accountId())
+                .orElseThrow(() -> new ResourceNotFoundException("Estimate not found"));
+    }
+
+    private Client findOwnedClient(Long clientId) {
+        return clientRepo.findByIdAndAccount_IdAndIsActiveTrue(clientId, CurrentUser.accountId())
+                .orElseThrow(() -> new ResourceNotFoundException("Client not found"));
+    }
+
+    private void requireOwnedProduct(Long productId) {
+        productRepo.findByIdAndAccount_IdAndIsActiveTrue(productId, CurrentUser.accountId())
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
     }
 
 }

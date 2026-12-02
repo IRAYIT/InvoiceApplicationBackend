@@ -1,7 +1,10 @@
 package com.ikonicit.invoice.service;
 import com.ikonicit.invoice.dto.ClientContactDTO;
+import com.ikonicit.invoice.config.AccountOwnership;
+import com.ikonicit.invoice.config.CurrentUser;
 import com.ikonicit.invoice.entity.Client;
 import com.ikonicit.invoice.entity.ClientContact;
+import com.ikonicit.invoice.exception.ResourceNotFoundException;
 import com.ikonicit.invoice.repository.ClientContactRepository;
 import com.ikonicit.invoice.repository.ClientRepository;
 import com.ikonicit.invoice.service.ClientContactService;
@@ -19,6 +22,7 @@ public class ClientContactServiceImpl implements ClientContactService {
 
     @Override
     public List<ClientContactDTO> getByClientId(Long clientId) {
+        findOwnedClient(clientId);
 
         return contactRepository.findByClientId(clientId)
                 .stream()
@@ -29,9 +33,7 @@ public class ClientContactServiceImpl implements ClientContactService {
     @Override
     public ClientContactDTO create(Long clientId, ClientContactDTO dto) {
 
-        Client client = clientRepository.findById(clientId)
-                .orElseThrow(() ->
-                        new RuntimeException("Client not found: " + clientId));
+        Client client = findOwnedClient(clientId);
 
         ClientContact contact = new ClientContact();
 
@@ -50,8 +52,8 @@ public class ClientContactServiceImpl implements ClientContactService {
     public ClientContactDTO update(Long contactId, ClientContactDTO dto) {
 
         ClientContact contact = contactRepository.findById(contactId)
-                .orElseThrow(() ->
-                        new RuntimeException("Contact not found: " + contactId));
+                .orElseThrow(() -> new ResourceNotFoundException("Contact not found"));
+        AccountOwnership.requireOwnedClient(contact.getClient());
 
         contact.setFirstName(dto.getFirstName());
         contact.setLastName(dto.getLastName());
@@ -66,11 +68,15 @@ public class ClientContactServiceImpl implements ClientContactService {
     @Override
     public void delete(Long contactId) {
 
-        if (!contactRepository.existsById(contactId)) {
-            throw new RuntimeException("Contact not found: " + contactId);
-        }
+        ClientContact contact = contactRepository.findById(contactId)
+                .orElseThrow(() -> new ResourceNotFoundException("Contact not found"));
+        AccountOwnership.requireOwnedClient(contact.getClient());
+        contactRepository.delete(contact);
+    }
 
-        contactRepository.deleteById(contactId);
+    private Client findOwnedClient(Long clientId) {
+        return clientRepository.findByIdAndAccount_IdAndIsActiveTrue(clientId, CurrentUser.accountId())
+                .orElseThrow(() -> new ResourceNotFoundException("Client not found"));
     }
 
     private ClientContactDTO toDTO(ClientContact contact) {
