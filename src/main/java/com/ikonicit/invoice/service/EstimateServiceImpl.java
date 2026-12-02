@@ -1,7 +1,9 @@
 package com.ikonicit.invoice.service;
 
 import com.ikonicit.invoice.dto.*;
+import com.ikonicit.invoice.config.CurrentUser;
 import com.ikonicit.invoice.entity.*;
+import com.ikonicit.invoice.exception.ResourceNotFoundException;
 import com.ikonicit.invoice.repository.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -20,6 +22,7 @@ public class EstimateServiceImpl implements EstimateService {
     private final EstimateRepository estimateRepo;
     private final ClientRepository clientRepo;
     private final ProductRepository productRepo;
+    private final CurrencyRateService currencyRateService;
 
     // ─── CREATE ──────────────────────────────────────
     @Override
@@ -27,9 +30,7 @@ public class EstimateServiceImpl implements EstimateService {
     public EstimateResponseDTO create(EstimateRequestDTO req) {
 
         // Step 1 — Find Client
-        Client client = clientRepo.findById(req.getClientId())
-                .orElseThrow(() -> new RuntimeException(
-                        "Client not found with id: " + req.getClientId()));
+        Client client = findOwnedClient(req.getClientId());
 
         // Step 2 — Generate Estimate Number
         // e.g. EST-001, EST-002
@@ -66,6 +67,7 @@ public class EstimateServiceImpl implements EstimateService {
 
             // If product selected from list
             if (itemReq.getProductId() != null) {
+                requireOwnedProduct(itemReq.getProductId());
                 item.setProductId(itemReq.getProductId());
             }
 
@@ -94,6 +96,13 @@ public class EstimateServiceImpl implements EstimateService {
         estimate.setVatAmount(totalVat);
         estimate.setTotal(subtotal.add(totalVat));
 
+        String currency = req.getCurrency() != null ? req.getCurrency() : "SEK";
+        if (!currencyRateService.isSupported(currency)) {
+            throw new RuntimeException("Unsupported currency: " + currency
+                    + ". Supported currencies: " + CurrencyRateService.SUPPORTED_CURRENCIES);
+        }
+        estimate.setCurrency(currency);
+
         // Step 6 — Save and Return
         Estimate saved = estimateRepo.save(estimate);
         return toResponse(saved);
@@ -102,16 +111,23 @@ public class EstimateServiceImpl implements EstimateService {
     // ─── GET BY ID ───────────────────────────────────
     @Override
     public EstimateResponseDTO getById(Long id) {
-        Estimate estimate = estimateRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException(
-                        "Estimate not found with id: " + id));
+        Estimate estimate = findOwnedEstimate(id);
         return toResponse(estimate);
     }
 
     // ─── GET ALL ─────────────────────────────────────
     @Override
     public List<EstimateResponseDTO> getAll() {
-        return estimateRepo.findAllActiveEstimates()
+        return estimateRepo.findAllActiveEstimatesByAccountId(CurrentUser.accountId())
+                .stream()
+                .map(this::toResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    public List<EstimateResponseDTO> getEstimatesByClientId(Long clientId) {
+        findOwnedClient(clientId);
+        return estimateRepo.findByClient_IdAndClient_Account_IdAndActiveTrue(clientId, CurrentUser.accountId())
                 .stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
@@ -158,6 +174,7 @@ public class EstimateServiceImpl implements EstimateService {
                 .convertedInvoiceId(e.getConvertedInvoiceId())
                 .isActive(e.isActive())
                 .items(itemDTOs)
+                .currency(e.getCurrency())
                 .createdAt(e.getCreatedAt())
                 .updatedAt(e.getUpdatedAt())
                 .build();
@@ -169,9 +186,7 @@ public class EstimateServiceImpl implements EstimateService {
     public EstimateResponseDTO update(Long id, EstimateRequestDTO req) {
 
         // Step 1 — Find existing estimate
-        Estimate estimate = estimateRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException(
-                        "Estimate not found with id: " + id));
+        Estimate estimate = findOwnedEstimate(id);
 
         // Step 2 — Check status
         // Cannot update if already APPROVED or CONVERTED
@@ -184,9 +199,7 @@ public class EstimateServiceImpl implements EstimateService {
 
         // Step 3 — Update Client
         if (req.getClientId() != null) {
-            Client client = clientRepo.findById(req.getClientId())
-                    .orElseThrow(() -> new RuntimeException(
-                            "Client not found with id: " + req.getClientId()));
+            Client client = findOwnedClient(req.getClientId());
             estimate.setClient(client);
         }
 
@@ -219,8 +232,10 @@ public class EstimateServiceImpl implements EstimateService {
             item.setTaxPercent(itemReq.getTaxPercent() != null
                     ? itemReq.getTaxPercent() : new BigDecimal("25.00"));
 
-            if (itemReq.getProductId() != null)
+            if (itemReq.getProductId() != null) {
+                requireOwnedProduct(itemReq.getProductId());
                 item.setProductId(itemReq.getProductId());
+            }
 
             // Calculate lineTotal
             BigDecimal lineTotal = itemReq.getQuantity()
@@ -255,9 +270,7 @@ public class EstimateServiceImpl implements EstimateService {
     @Transactional
     public void delete(Long id) {
 
-        Estimate estimate = estimateRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException(
-                        "Estimate not found with id: " + id));
+        Estimate estimate = findOwnedEstimate(id);
 
         // Cannot delete if APPROVED or CONVERTED
         if ("APPROVED".equals(estimate.getStatus())
@@ -270,4 +283,113 @@ public class EstimateServiceImpl implements EstimateService {
         estimate.setActive(false);
         estimateRepo.save(estimate);
     }
+
+    @Override
+    @Transactional
+    public EstimateResponseDTO updateCurrency(Long id, String newCurrency) {
+
+        Estimate estimate = findOwnedEstimate(id);
+
+        if ("APPROVED".equals(estimate.getStatus())
+                || "CONVERTED".equals(estimate.getStatus())) {
+            throw new RuntimeException(
+                    "Cannot change currency on an estimate with status: "
+                            + estimate.getStatus());
+        }
+
+        if (!currencyRateService.isSupported(newCurrency)) {
+            throw new RuntimeException("Unsupported currency: " + newCurrency
+                    + ". Supported currencies: " + CurrencyRateService.SUPPORTED_CURRENCIES);
+        }
+
+        String oldCurrency = estimate.getCurrency();
+
+        // No-op if it's already in that currency
+        if (oldCurrency.equals(newCurrency)) {
+            return toResponse(estimate);
+        }
+
+        // Convert every line item
+        for (EstimateItem item : estimate.getItems()) {
+            BigDecimal newUnitPrice = currencyRateService.convert(
+                    item.getUnitPrice(), oldCurrency, newCurrency);
+            item.setUnitPrice(newUnitPrice);
+
+            BigDecimal newLineTotal = item.getQuantity()
+                    .multiply(newUnitPrice)
+                    .setScale(2, RoundingMode.HALF_UP);
+            item.setLineTotal(newLineTotal);
+
+            BigDecimal newTaxAmount = newLineTotal
+                    .multiply(item.getTaxPercent())
+                    .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+            item.setTaxAmount(newTaxAmount);
+        }
+
+        // Recompute totals from the converted items (avoids compounding
+        // rounding error from converting subtotal/vat/total separately)
+        BigDecimal subtotal = BigDecimal.ZERO;
+        BigDecimal totalVat = BigDecimal.ZERO;
+        for (EstimateItem item : estimate.getItems()) {
+            subtotal = subtotal.add(item.getLineTotal());
+            totalVat = totalVat.add(item.getTaxAmount());
+        }
+
+        estimate.setSubtotal(subtotal);
+        estimate.setVatAmount(totalVat);
+        estimate.setTotal(subtotal.add(totalVat));
+        estimate.setCurrency(newCurrency);
+
+        return toResponse(estimateRepo.save(estimate));
+    }
+    @Override
+    @Transactional
+    public EstimateResponseDTO approve(Long id) {
+
+        Estimate estimate = findOwnedEstimate(id);
+
+        estimate.setStatus("APPROVED");
+        estimate.setApprovedAt(java.time.LocalDateTime.now());
+
+        return toResponse(estimateRepo.save(estimate));
+    }
+
+
+    @Override
+    @Transactional
+    public EstimateResponseDTO reject(Long id) {
+
+        Estimate estimate = findOwnedEstimate(id);
+
+        estimate.setStatus("REJECTED");
+        estimate.setRejectedAt(java.time.LocalDateTime.now());
+
+        return toResponse(estimateRepo.save(estimate));
+    }
+    @Override
+    @Transactional
+    public EstimateResponseDTO convertToInvoice(Long id) {
+
+        Estimate estimate = findOwnedEstimate(id);
+
+        estimate.setStatus("COMPLETED");
+
+        return toResponse(estimateRepo.save(estimate));
+    }
+
+    private Estimate findOwnedEstimate(Long id) {
+        return estimateRepo.findByIdAndClient_Account_IdAndActiveTrue(id, CurrentUser.accountId())
+                .orElseThrow(() -> new ResourceNotFoundException("Estimate not found"));
+    }
+
+    private Client findOwnedClient(Long clientId) {
+        return clientRepo.findByIdAndAccount_IdAndIsActiveTrue(clientId, CurrentUser.accountId())
+                .orElseThrow(() -> new ResourceNotFoundException("Client not found"));
+    }
+
+    private void requireOwnedProduct(Long productId) {
+        productRepo.findByIdAndAccount_IdAndIsActiveTrue(productId, CurrentUser.accountId())
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
+    }
+
 }

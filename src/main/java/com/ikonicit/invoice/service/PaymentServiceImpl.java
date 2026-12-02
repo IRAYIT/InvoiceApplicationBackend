@@ -3,11 +3,12 @@ package com.ikonicit.invoice.service;
 import com.ikonicit.invoice.dto.AddPaymentRequestDTO;
 import com.ikonicit.invoice.dto.InvoicePaymentSummaryDTO;
 import com.ikonicit.invoice.dto.PaymentDTO;
+import com.ikonicit.invoice.config.CurrentUser;
 import com.ikonicit.invoice.entity.Invoice;
 import com.ikonicit.invoice.entity.Payment;
+import com.ikonicit.invoice.exception.ResourceNotFoundException;
 import com.ikonicit.invoice.repository.InvoiceRepository;
 import com.ikonicit.invoice.repository.PaymentRepository;
-import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,8 +27,7 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional
     public InvoicePaymentSummaryDTO addPayment(Long invoiceId, AddPaymentRequestDTO req) {
-        Invoice invoice = invoiceRepository.findById(invoiceId)
-                .orElseThrow(() -> new EntityNotFoundException("Invoice not found: " + invoiceId));
+        Invoice invoice = findOwnedInvoice(invoiceId);
 
         Payment payment = new Payment();
         payment.setInvoice(invoice);
@@ -42,10 +42,9 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional
     public InvoicePaymentSummaryDTO removePayment(Long invoiceId, Long paymentId) {
-        Invoice invoice = invoiceRepository.findById(invoiceId)
-                .orElseThrow(() -> new EntityNotFoundException("Invoice not found: " + invoiceId));
+        Invoice invoice = findOwnedInvoice(invoiceId);
         Payment payment = paymentRepository.findById(paymentId)
-                .orElseThrow(() -> new EntityNotFoundException("Payment not found: " + paymentId));
+                .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
         if (!payment.getInvoice().getId().equals(invoiceId)) {
             throw new IllegalArgumentException("Payment does not belong to this invoice");
         }
@@ -56,9 +55,13 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional(readOnly = true)
     public InvoicePaymentSummaryDTO getSummary(Long invoiceId) {
-        Invoice invoice = invoiceRepository.findById(invoiceId)
-                .orElseThrow(() -> new EntityNotFoundException("Invoice not found: " + invoiceId));
+        Invoice invoice = findOwnedInvoice(invoiceId);
         return buildSummary(invoice, paymentRepository.findByInvoiceIdOrderByPaymentDateDesc(invoiceId));
+    }
+
+    private Invoice findOwnedInvoice(Long invoiceId) {
+        return invoiceRepository.findByIdAndAccount_IdAndIsActiveTrue(invoiceId, CurrentUser.accountId())
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
     }
 
     private InvoicePaymentSummaryDTO recalculate(Invoice invoice) {

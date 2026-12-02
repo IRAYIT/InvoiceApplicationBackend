@@ -1,7 +1,10 @@
 package com.ikonicit.invoice.service;
 
 import com.ikonicit.invoice.dto.*;
+import com.ikonicit.invoice.config.CurrentUser;
 import com.ikonicit.invoice.entity.*;
+import com.ikonicit.invoice.exception.ResourceNotFoundException;
+import com.ikonicit.invoice.repository.AccountRepository;
 import com.ikonicit.invoice.repository.ClientRepository;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
@@ -15,11 +18,14 @@ import java.util.stream.Collectors;
 public class ClientServiceImpl implements ClientService{
 
      private final ClientRepository clientRepository;
+     private final AccountRepository accountRepository;
 
     @Override
     public ClientResponseDTO create(ClientRequestDTO req) {
 
         Client client = new Client();
+        client.setAccount(accountRepository.findById(CurrentUser.accountId())
+                .orElseThrow(() -> new ResourceNotFoundException("Account not found")));
         client.setClientType(req.getClientType() != null ? req.getClientType() : "company");
         client.setNumber(req.getNumber());
         client.setEmail(req.getEmail());
@@ -114,8 +120,7 @@ public class ClientServiceImpl implements ClientService{
     public ClientResponseDTO update(Long clientId, ClientRequestDTO req) {
 
         // Step 1 — Find existing client
-        Client client = clientRepository.findById(clientId)
-                .orElseThrow(() -> new RuntimeException("Client not found with id: " + clientId));
+        Client client = findOwnedClient(clientId);
 
         // Step 2 — Update client type
         if (req.getClientType() != null) {
@@ -238,7 +243,7 @@ public class ClientServiceImpl implements ClientService{
     // ─── GET ALL ─────────────────────────────────────────
     @Override
     public List<ClientResponseDTO> getAll() {
-        return clientRepository.findByIsActiveTrueOrderByCreatedAtDesc()
+        return clientRepository.findByAccount_IdAndIsActiveTrueOrderByCreatedAtDesc(CurrentUser.accountId())
                 .stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
@@ -247,20 +252,21 @@ public class ClientServiceImpl implements ClientService{
     // ─── GET BY ID ───────────────────────────────────────
     @Override
     public ClientResponseDTO getById(Long clientId) {
-        Client client = clientRepository.findById(clientId)
-                .orElseThrow(() -> new RuntimeException(
-                        "Client not found with id: " + clientId));
+        Client client = findOwnedClient(clientId);
         return toResponse(client);
     }
 
     // ─── DELETE (Soft Delete) ────────────────────────────
     @Override
     public void delete(Long clientId) {
-        Client client = clientRepository.findById(clientId)
-                .orElseThrow(() -> new RuntimeException(
-                        "Client not found with id: " + clientId));
+        Client client = findOwnedClient(clientId);
         client.setIsActive(false);
         clientRepository.save(client);
+    }
+
+    private Client findOwnedClient(Long clientId) {
+        return clientRepository.findByIdAndAccount_IdAndIsActiveTrue(clientId, CurrentUser.accountId())
+                .orElseThrow(() -> new ResourceNotFoundException("Client not found"));
     }
 
     private ClientResponseDTO toResponse(Client c) {
@@ -338,4 +344,3 @@ public class ClientServiceImpl implements ClientService{
 
     }
 }
-

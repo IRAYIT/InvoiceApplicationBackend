@@ -14,6 +14,10 @@ public class CompanySettings {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "account_id")
+    private Account account;
+
     // ─── Company Settings ─────────────────────────────
     // "Company name"
     @Column(name = "company_name")

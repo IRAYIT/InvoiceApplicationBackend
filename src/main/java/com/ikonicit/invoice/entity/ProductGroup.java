@@ -15,6 +15,10 @@ public class ProductGroup {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "account_id")
+    private Account account;
+
     // Product group name e.g. "Consulting", "Hardware"
     @Column(name = "name", nullable = false)
     private String name;

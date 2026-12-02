@@ -18,7 +18,11 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     List<Order> findByClientId(Long clientId);
 
-    Page<Order> findByStatus(OrderStatus status, Pageable pageable);
+    Page<Order> findByClient_Account_Id(Long accountId, Pageable pageable);
+
+    Page<Order> findByClient_Account_IdAndStatus(Long accountId, OrderStatus status, Pageable pageable);
+
+    List<Order> findByClient_IdAndClient_Account_Id(Long clientId, Long accountId);
 
     boolean existsByOrderNumber(String orderNumber);
 

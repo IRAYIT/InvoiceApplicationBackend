@@ -2,17 +2,23 @@ package com.ikonicit.invoice.service;
 
 import com.ikonicit.invoice.dto.InvoiceDTO;
 import com.ikonicit.invoice.dto.InvoiceItemDTO;
+import com.ikonicit.invoice.config.AccountOwnership;
+import com.ikonicit.invoice.config.CurrentUser;
+import com.ikonicit.invoice.entity.Account;
 import com.ikonicit.invoice.entity.Client;
+import com.ikonicit.invoice.entity.ClientAddress;
 import com.ikonicit.invoice.entity.Invoice;
 import com.ikonicit.invoice.entity.InvoiceItem;
+import com.ikonicit.invoice.exception.ResourceNotFoundException;
+import com.ikonicit.invoice.repository.AccountRepository;
 import com.ikonicit.invoice.repository.ClientRepository;
 import com.ikonicit.invoice.repository.InvoiceRepository;
-import com.ikonicit.invoice.service.InvoiceService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -22,17 +28,22 @@ public class InvoiceServiceImpl implements InvoiceService {
 
     private final InvoiceRepository invoiceRepository;
     private final ClientRepository clientRepository;
+    private final AccountRepository accountRepository;
 
     // ─── Create Invoice ───────────────────────────────────
     @Override
     public InvoiceDTO createInvoice(InvoiceDTO invoiceDTO) {
 
+        Account account = accountRepository.findById(CurrentUser.accountId())
+                .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
+
         // 1. Fetch client
-        Client client = clientRepository.findById(invoiceDTO.getClientId())
-                .orElseThrow(() -> new RuntimeException("Client not found"));
+        Client client = AccountOwnership.requireOwnedClient(
+                clientRepository.findById(invoiceDTO.getClientId()).orElse(null));
 
         // 2. Build Invoice entity
         Invoice invoice = new Invoice();
+        invoice.setAccount(account);
         invoice.setClient(client);
         invoice.setInvoiceDate(invoiceDTO.getInvoiceDate());
         invoice.setPaymentTerms(invoiceDTO.getPaymentTerms());
@@ -106,7 +117,7 @@ public class InvoiceServiceImpl implements InvoiceService {
     // ─── Get All Invoices ─────────────────────────────────
     @Override
     public List<InvoiceDTO> getAllInvoices() {
-        return invoiceRepository.findByIsActiveTrue()
+        return invoiceRepository.findByAccount_IdAndIsActiveTrue(CurrentUser.accountId())
                 .stream()
                 .map(this::mapToDTO)
                 .collect(Collectors.toList());
@@ -115,9 +126,42 @@ public class InvoiceServiceImpl implements InvoiceService {
     // ─── Get Invoice By Id ────────────────────────────────
     @Override
     public InvoiceDTO getInvoiceById(Long id) {
-        Invoice invoice = invoiceRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Invoice not found"));
+        Invoice invoice = findOwnedInvoice(id);
         return mapToDTO(invoice);
+    }
+
+    private Invoice findOwnedInvoice(Long id) {
+        return invoiceRepository.findByIdAndAccount_IdAndIsActiveTrue(id, CurrentUser.accountId())
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
+    }
+
+    private List<String> buildBillingAddressLines(Client client) {
+        List<String> lines = new ArrayList<>();
+
+        if (client == null || client.getAddress() == null) {
+            return lines;
+        }
+
+        ClientAddress a = client.getAddress();
+
+        addIfPresent(lines, a.getCareOf());
+        addIfPresent(lines, a.getStreetAddress());
+
+        String zipCity = (
+                (a.getZipCode() != null ? a.getZipCode() : "") + " " +
+                        (a.getCity() != null ? a.getCity() : "")
+        ).trim();
+        addIfPresent(lines, zipCity);
+
+        addIfPresent(lines, a.getCountry());
+
+        return lines;
+    }
+
+    private void addIfPresent(List<String> lines, String value) {
+        if (value != null && !value.isBlank()) {
+            lines.add(value.trim());
+        }
     }
 
     // ─── Helper: Map Entity to DTO ────────────────────────
@@ -132,6 +176,7 @@ public class InvoiceServiceImpl implements InvoiceService {
         Client client = invoice.getClient();
         if ("company".equalsIgnoreCase(client.getClientType())) {
             dto.setClientName(client.getCompany());
+            dto.setClientEmail(client.getEmail());
         } else {
             dto.setClientName(client.getFirstName() + " " + client.getLastName());
         }
@@ -201,12 +246,11 @@ public class InvoiceServiceImpl implements InvoiceService {
     public InvoiceDTO updateInvoice(Long id, InvoiceDTO invoiceDTO) {
 
         // 1. Fetch existing invoice
-        Invoice invoice = invoiceRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Invoice not found"));
+        Invoice invoice = findOwnedInvoice(id);
 
         // 2. Fetch client if changed
-        Client client = clientRepository.findById(invoiceDTO.getClientId())
-                .orElseThrow(() -> new RuntimeException("Client not found"));
+        Client client = AccountOwnership.requireOwnedClient(
+                clientRepository.findById(invoiceDTO.getClientId()).orElse(null));
 
         // 3. Update header fields
         invoice.setClient(client);
@@ -284,15 +328,14 @@ public class InvoiceServiceImpl implements InvoiceService {
     // ─── Delete Invoice (Soft Delete) ─────────────────────
     @Override
     public void deleteInvoice(Long id) {
-        Invoice invoice = invoiceRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Invoice not found"));
+        Invoice invoice = findOwnedInvoice(id);
         invoice.setIsActive(false);
         invoiceRepository.save(invoice);
     }
 
     @Override
     public List<InvoiceDTO> getInvoicesByClientId(Long clientId) {
-        return invoiceRepository.findByClient_IdAndIsActiveTrue(clientId)
+        return invoiceRepository.findByClient_IdAndAccount_IdAndIsActiveTrue(clientId, CurrentUser.accountId())
                 .stream()
                 .map(this::mapToDTO)
                 .collect(Collectors.toList());

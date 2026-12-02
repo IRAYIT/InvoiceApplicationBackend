@@ -2,6 +2,8 @@ package com.ikonicit.invoice.service;
 
 
 import com.ikonicit.invoice.dto.*;
+import com.ikonicit.invoice.config.AccountOwnership;
+import com.ikonicit.invoice.config.CurrentUser;
 import com.ikonicit.invoice.entity.Client;
 import com.ikonicit.invoice.entity.Order;
 import com.ikonicit.invoice.entity.OrderItem;
@@ -33,9 +35,7 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     public OrderResponseDTO createOrder(OrderRequestDTO request) {
-        Client client = clientRepository.findById(request.getClientId())
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Client not found with id: " + request.getClientId()));
+        Client client = findOwnedClient(request.getClientId());
 
         Order order = Order.builder()
                 .orderNumber(generateNextOrderNumber())
@@ -63,19 +63,21 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional(readOnly = true)
     public Page<OrderResponseDTO> getAllOrders(Pageable pageable) {
-        return orderRepository.findAll(pageable).map(this::toResponseDto);
+        return orderRepository.findByClient_Account_Id(CurrentUser.accountId(), pageable).map(this::toResponseDto);
     }
 
     @Override
     @Transactional(readOnly = true)
     public Page<OrderResponseDTO> getOrdersByStatus(OrderStatus status, Pageable pageable) {
-        return orderRepository.findByStatus(status, pageable).map(this::toResponseDto);
+        return orderRepository.findByClient_Account_IdAndStatus(CurrentUser.accountId(), status, pageable)
+                .map(this::toResponseDto);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<OrderResponseDTO> getOrdersByClient(Long clientId) {
-        return orderRepository.findByClientId(clientId).stream()
+        findOwnedClient(clientId);
+        return orderRepository.findByClient_IdAndClient_Account_Id(clientId, CurrentUser.accountId()).stream()
                 .map(this::toResponseDto)
                 .collect(Collectors.toList());
     }
@@ -85,9 +87,7 @@ public class OrderServiceImpl implements OrderService {
         Order order = findOrderOrThrow(id);
 
         if (!order.getClient().getId().equals(request.getClientId())) {
-            Client client = clientRepository.findById(request.getClientId())
-                    .orElseThrow(() -> new ResourceNotFoundException(
-                            "Client not found with id: " + request.getClientId()));
+            Client client = findOwnedClient(request.getClientId());
             order.setClient(client);
         }
 
@@ -124,8 +124,15 @@ public class OrderServiceImpl implements OrderService {
     // ---------- helpers ----------
 
     private Order findOrderOrThrow(Long id) {
-        return orderRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + id));
+        Order order = orderRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+        AccountOwnership.requireOwnedClient(order.getClient());
+        return order;
+    }
+
+    private Client findOwnedClient(Long clientId) {
+        Client client = clientRepository.findById(clientId).orElse(null);
+        return AccountOwnership.requireOwnedClient(client);
     }
 
     /**

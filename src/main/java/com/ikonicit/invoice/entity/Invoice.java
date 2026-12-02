@@ -18,6 +18,10 @@ public class Invoice {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "account_id")
+    private Account account;
+
     // ─── Invoice Number ───────────────────────────────────
     // Auto-generated, e.g. INV-2025-001
     @Column(name = "invoice_number", unique = true, nullable = false)
@@ -113,6 +117,14 @@ public class Invoice {
     // ─── Soft Delete ──────────────────────────────────────
     @Column(name = "is_active")
     private Boolean isActive = true;
+
+    @OneToOne(
+            mappedBy = "invoice",
+            cascade = CascadeType.ALL,
+            orphanRemoval = true,
+            fetch = FetchType.LAZY
+    )
+    private InvoicePdf invoicePdf;
 
     // ─── Timestamps ───────────────────────────────────────
     @Column(name = "created_at", updatable = false)
