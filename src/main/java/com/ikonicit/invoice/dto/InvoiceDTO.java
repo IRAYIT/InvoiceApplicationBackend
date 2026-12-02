@@ -15,6 +15,7 @@ public class InvoiceDTO {
     private String invoiceNumber;
     private Long clientId;
     private String clientName;
+    private String clientEmail;
     private LocalDate invoiceDate;
     private String paymentTerms;
     private LocalDate dueDate;
