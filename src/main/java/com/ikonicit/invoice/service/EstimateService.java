@@ -16,4 +16,6 @@ public interface EstimateService {
     EstimateResponseDTO approve(Long id);
     EstimateResponseDTO reject(Long id);
     EstimateResponseDTO convertToInvoice(Long id);
+
+    EstimateResponseDTO send(Long id);
 }

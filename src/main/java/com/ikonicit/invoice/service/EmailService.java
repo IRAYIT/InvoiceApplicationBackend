@@ -1,6 +1,7 @@
 package com.ikonicit.invoice.service;
 
 import com.ikonicit.invoice.dto.InvoiceDTO;
+import com.ikonicit.invoice.entity.Estimate;
 import jakarta.mail.internet.MimeMessage;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
@@ -147,6 +148,51 @@ public class EmailService {
                 escape(invoice.getInvoiceNumber()),
                 escape(paymentTerms),
                 escape(String.valueOf(invoice.getDueDate())),
+                Year.now().getValue()
+        );
+    }
+
+    public void sendEstimateEmail(Estimate estimate, String recipientEmail) throws Exception {
+        MimeMessage mimeMessage = mailSender.createMimeMessage();
+        MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "UTF-8");
+
+        helper.setFrom(fromAddress, fromName);
+        helper.setTo(recipientEmail);
+        helper.setSubject("Estimate no.: " + estimate.getEstimateNumber());
+        helper.setText(buildEstimateEmailHtml(estimate), true);
+
+        mailSender.send(mimeMessage);
+    }
+
+    private String buildEstimateEmailHtml(Estimate estimate) {
+        String estimateLink = frontendBaseUrl + "/estimates/" + estimate.getId();
+        String clientName = estimate.getClient() != null
+                ? (estimate.getClient().getCompany() != null
+                        ? estimate.getClient().getCompany()
+                        : (estimate.getClient().getFirstName() + " " + estimate.getClient().getLastName()).trim())
+                : "Customer";
+
+        return """
+            <div style="background:#f4f6f8;padding:32px 16px;font-family:Arial,sans-serif;">
+              <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:8px;padding:36px 32px;text-align:center;">
+                <h1 style="font-size:22px;color:#1f2933;margin:0 0 12px;">Estimate</h1>
+                <p style="font-size:14px;color:#444;margin:0 0 4px;">Dear %s,</p>
+                <p style="font-size:14px;color:#444;margin:0 0 24px;">You have received estimate %s from %s.</p>
+                <a href="%s" style="display:inline-block;background:#2fa9a3;color:#ffffff;text-decoration:none;
+                   font-weight:700;font-size:14px;padding:12px 28px;border-radius:4px;margin-bottom:24px;">
+                  View estimate
+                </a>
+                <div style="margin-top:32px;">
+                  <div style="font-weight:800;font-size:15px;color:#37474f;">I-Ray</div>
+                  <div style="font-size:11px;color:#b0b4ba;margin-top:8px;">Copyright &copy; I-Ray, %d.</div>
+                </div>
+              </div>
+            </div>
+            """.formatted(
+                escape(clientName),
+                escape(estimate.getEstimateNumber()),
+                escape(fromName),
+                estimateLink,
                 Year.now().getValue()
         );
     }

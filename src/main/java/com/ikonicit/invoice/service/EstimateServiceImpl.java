@@ -23,6 +23,7 @@ public class EstimateServiceImpl implements EstimateService {
     private final ClientRepository clientRepo;
     private final ProductRepository productRepo;
     private final CurrencyRateService currencyRateService;
+    private final EmailService emailService;
 
     // ─── CREATE ──────────────────────────────────────
     @Override
@@ -177,6 +178,7 @@ public class EstimateServiceImpl implements EstimateService {
                 .currency(e.getCurrency())
                 .createdAt(e.getCreatedAt())
                 .updatedAt(e.getUpdatedAt())
+                .clientEmail(e.getClient().getEmail())
                 .build();
     }
 
@@ -374,6 +376,29 @@ public class EstimateServiceImpl implements EstimateService {
 
         estimate.setStatus("COMPLETED");
 
+        return toResponse(estimateRepo.save(estimate));
+    }
+
+    @Override
+    @Transactional
+    public EstimateResponseDTO send(Long id) {
+        Estimate estimate = findOwnedEstimate(id);
+
+        String recipientEmail = estimate.getClient() != null
+                ? estimate.getClient().getEmail()
+                : null;
+        if (recipientEmail == null || recipientEmail.isBlank()) {
+            throw new IllegalArgumentException("The selected client does not have an email address");
+        }
+
+        try {
+            emailService.sendEstimateEmail(estimate, recipientEmail.trim());
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to send estimate email: " + e.getMessage(), e);
+        }
+
+        estimate.setStatus("SENT");
+        estimate.setSentAt(java.time.LocalDateTime.now());
         return toResponse(estimateRepo.save(estimate));
     }
 

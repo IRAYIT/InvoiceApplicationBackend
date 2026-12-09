@@ -93,4 +93,9 @@ public class EstimateController {
                 estimateService.convertToInvoice(id));
     }
 
+    @PatchMapping("/{id}/send")
+    public ResponseEntity<EstimateResponseDTO> send(@PathVariable Long id) {
+        return ResponseEntity.ok(estimateService.send(id));
+    }
+
 }

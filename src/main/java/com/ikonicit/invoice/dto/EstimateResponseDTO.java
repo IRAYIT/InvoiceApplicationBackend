@@ -19,6 +19,7 @@ public class EstimateResponseDTO {
     // Client info
     private Long clientId;
     private String clientName;
+    private String clientEmail;
 
     // DRAFT / SENT / APPROVED / REJECTED / CONVERTED
     private String status;
